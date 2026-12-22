@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Plus, Search, Trash2, Check, Copy, Moon, Sun } from 'lucide-react';
+import { Plus, Search, Trash2, Check, Copy, Moon, Sun, Menu, X } from 'lucide-react';
+
 
 interface Snippet {
   id: string;
@@ -20,6 +21,7 @@ interface SidebarProps {
   onDelete: (id: string) => void;
   onSearchChange: (value: string) => void;
   onTagChange: (tag: string) => void;
+  onCloseMobile?: () => void;
 }
 
 function Sidebar({
@@ -33,56 +35,35 @@ function Sidebar({
   onDelete = () => { },
   onSearchChange = () => { },
   onTagChange = () => { },
+  onCloseMobile,
 }: Partial<SidebarProps>) {
   const safeSnippets = Array.isArray(snippets) ? snippets : [];
   const safeTags = Array.isArray(allTags) ? allTags : [];
 
   return (
-    <aside className="flex w-72 shrink-0 flex-col border-r border-slate-200 bg-white transition-colors dark:border-slate-800 dark:bg-slate-900">
+    <aside className="flex h-full w-72 shrink-0 flex-col border-r border-slate-200 bg-white transition-colors dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center justify-between border-b border-slate-200 p-4 dark:border-slate-800">
         <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
           SnipMark
         </h1>
-        <button
-          onClick={onAdd}
-          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500"
-        >
-          <Plus size={16} />
-          New
-        </button>
-      </div>
-
-      <div className="space-y-3 border-b border-slate-200 p-3 dark:border-slate-800">
-        <div className="relative">
-          <Search
-            size={15}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-100"
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search snippets..."
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition-colors focus:border-indigo-500 focus:bg-white focus:placeholder:text-transparent dark:border-slate-700 dark:bg-slate-800/90 dark:text-white dark:placeholder:text-slate-100 dark:focus:bg-slate-800"
-          />
-        </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          {['all', ...safeTags].map((tag) => {
-            const active = selectedTag === tag;
-            return (
-              <button
-                key={tag}
-                onClick={() => onTagChange(tag)}
-                className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors ${active
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
-                  }`}
-              >
-                {tag === 'all' ? 'all' : `#${tag}`}
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onAdd}
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500"
+          >
+            <Plus size={16} />
+            New
+          </button>
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close sidebar"
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 md:hidden dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <X size={18} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -319,6 +300,8 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(snippets[0]?.id ?? null);
   const [search, setSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState('all');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'write' | 'preview'>('write');
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const [darkMode, setDarkMode] = useState(() => {
     try {
@@ -372,6 +355,8 @@ export default function App() {
     };
     setSnippets((prev) => [newSnippet, ...prev]);
     setActiveId(newSnippet.id);
+    setSidebarOpen(false);
+    setMobileTab('write');
   };
 
   const handleDelete = (id: string) => {
@@ -393,33 +378,57 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <Sidebar
-        snippets={filteredSnippets}
-        activeId={activeId}
-        search={search}
-        selectedTag={selectedTag}
-        allTags={allTags}
-        onSelect={setActiveId}
-        onAdd={handleAdd}
-        onDelete={handleDelete}
-        onSearchChange={setSearch}
-        onTagChange={setSelectedTag}
-      />
+    <div className="relative flex h-dvh overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/40 md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      <div
+        className={`fixed inset-y-0 left-0 z-40 transform transition-transform duration-200 md:static md:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+      >
+        <Sidebar
+          snippets={filteredSnippets}
+          activeId={activeId}
+          search={search}
+          selectedTag={selectedTag}
+          allTags={allTags}
+          onSelect={(id) => {
+            setActiveId(id);
+            setSidebarOpen(false);
+          }}
+          onAdd={handleAdd}
+          onDelete={handleDelete}
+          onSearchChange={setSearch}
+          onTagChange={setSelectedTag}
+          onCloseMobile={() => setSidebarOpen(false)}
+        />
+      </div>
 
       {activeSnippet ? (
-        <main className="flex flex-1 flex-col overflow-hidden">
-          <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-6 py-4 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex flex-1 items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-1.5 transition-all focus-within:border-indigo-500 focus-within:bg-slate-100/90 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:focus-within:border-indigo-400 dark:focus-within:bg-slate-800 dark:focus-within:ring-indigo-400/20">
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-3 sm:px-6 sm:py-4 md:flex-nowrap md:gap-3 dark:border-slate-800 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open snippets sidebar"
+              className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-slate-600 transition-colors hover:bg-slate-100 md:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Menu size={18} />
+            </button>
+            <div className="flex min-w-0 flex-1 items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 transition-all focus-within:border-indigo-500 focus-within:bg-slate-100/90 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:focus-within:border-indigo-400 dark:focus-within:bg-slate-800 dark:focus-within:ring-indigo-400/20">
               <input
                 type="text"
                 value={activeSnippet.title}
                 onChange={(e) => handleUpdate('title', e.target.value)}
                 placeholder="Give your snippet a title..."
-                className="w-full bg-transparent text-lg font-bold tracking-tight text-slate-900 placeholder:font-medium placeholder:text-slate-400 outline-none focus:placeholder:text-transparent dark:text-white dark:placeholder:text-slate-300"
+                className="w-full min-w-0 bg-transparent text-base font-bold tracking-tight text-slate-900 placeholder:font-medium placeholder:text-slate-400 outline-none focus:placeholder:text-transparent sm:text-lg dark:text-white dark:placeholder:text-slate-300"
               />
             </div>
-            <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 transition-colors focus-within:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:focus-within:bg-slate-800">
+            <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1.5 transition-colors focus-within:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:focus-within:bg-slate-800">
               <span className="text-xs font-semibold text-slate-400 dark:text-slate-200">#</span>
               <input
                 type="text"
@@ -431,8 +440,8 @@ export default function App() {
                     editorRef.current?.focus();
                   }
                 }}
-                placeholder="Add a tag..."
-                className="w-28 bg-transparent text-sm font-medium text-indigo-600 placeholder:text-slate-400 outline-none focus:placeholder:text-transparent dark:text-indigo-200 dark:placeholder:text-slate-200"
+                placeholder="tag"
+                className="w-20 bg-transparent text-sm font-medium text-indigo-600 placeholder:text-slate-400 outline-none focus:placeholder:text-transparent sm:w-28 dark:text-indigo-200 dark:placeholder:text-slate-200"
               />
             </div>
             <button
@@ -445,22 +454,57 @@ export default function App() {
             </button>
           </header>
 
-          <div className="grid flex-1 grid-cols-1 overflow-hidden md:grid-cols-2">
+          <div className="flex border-b border-slate-200 bg-white md:hidden dark:border-slate-800 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => setMobileTab('write')}
+              className={`flex-1 py-2 text-sm font-medium transition-colors ${mobileTab === 'write'
+                  ? 'border-b-2 border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-300'
+                  : 'text-slate-500 dark:text-slate-400'
+                }`}
+            >
+              Write
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('preview')}
+              className={`flex-1 py-2 text-sm font-medium transition-colors ${mobileTab === 'preview'
+                  ? 'border-b-2 border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-300'
+                  : 'text-slate-500 dark:text-slate-400'
+                }`}
+            >
+              Preview
+            </button>
+          </div>
+
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-2">
             <textarea
               ref={editorRef}
               value={activeSnippet.content}
               onChange={(e) => handleUpdate('content', e.target.value)}
               placeholder="Write Markdown here..."
-              className="h-full w-full resize-none border-r border-slate-200 bg-white p-6 font-mono text-sm outline-none transition-colors focus:placeholder:text-transparent dark:border-slate-800 dark:bg-slate-800/90 dark:text-white dark:placeholder:text-slate-300"
+              className={`h-full w-full resize-none border-r border-slate-200 bg-white p-4 font-mono text-sm outline-none transition-colors focus:placeholder:text-transparent sm:p-6 md:block dark:border-slate-800 dark:bg-slate-800/90 dark:text-white dark:placeholder:text-slate-300 ${mobileTab === 'write' ? 'block' : 'hidden'
+                }`}
             />
-            <div className="h-full overflow-y-auto bg-slate-50 p-6 text-slate-800 transition-colors dark:bg-slate-900 dark:text-slate-50">
+            <div
+              className={`h-full overflow-y-auto bg-slate-50 p-4 text-slate-800 transition-colors sm:p-6 md:block dark:bg-slate-900 dark:text-slate-50 ${mobileTab === 'preview' ? 'block' : 'hidden'
+                }`}
+            >
               <MarkdownPreview content={activeSnippet.content} />
             </div>
           </div>
         </main>
       ) : (
-        <main className="flex flex-1 flex-col overflow-hidden">
-          <header className="flex items-center justify-end border-b border-slate-200 bg-white px-6 py-4 dark:border-slate-800 dark:bg-slate-900">
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6 sm:py-4 md:justify-end dark:border-slate-800 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open snippets sidebar"
+              className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-slate-600 transition-colors hover:bg-slate-100 md:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Menu size={18} />
+            </button>
             <button
               type="button"
               onClick={() => setDarkMode((prev) => !prev)}
@@ -470,8 +514,8 @@ export default function App() {
               {darkMode ? <Sun size={18} /> : <Moon size={18} />}
             </button>
           </header>
-          <div className="flex flex-1 items-center justify-center text-slate-400 dark:text-slate-200">
-            Click <strong className="mx-1 text-indigo-600 dark:text-indigo-300">+ New</strong> to create your first snippet!
+          <div className="flex flex-1 items-center justify-center p-4 text-center text-slate-400 dark:text-slate-200">
+            Tap <strong className="mx-1 text-indigo-600 dark:text-indigo-300">+ New</strong> in the menu to create your first snippet!
           </div>
         </main>
       )}
