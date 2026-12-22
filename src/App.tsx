@@ -67,6 +67,40 @@ function Sidebar({
         </div>
       </div>
 
+      <div className="space-y-3 border-b border-slate-200 p-3 dark:border-slate-800">
+        <div className="relative">
+          <Search
+            size={15}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-100"
+          />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Search snippets..."
+            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition-colors focus:border-indigo-500 focus:bg-white focus:placeholder:text-transparent dark:border-slate-700 dark:bg-slate-800/90 dark:text-white dark:placeholder:text-slate-100 dark:focus:bg-slate-800"
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {['all', ...safeTags].map((tag) => {
+            const active = selectedTag === tag;
+            return (
+              <button
+                key={tag}
+                onClick={() => onTagChange(tag)}
+                className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors ${active
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
+                  }`}
+              >
+                {tag === 'all' ? 'all' : `#${tag}`}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
         {safeSnippets.length === 0 ? (
           <p className="py-8 text-center text-sm text-slate-400 dark:text-slate-100">
