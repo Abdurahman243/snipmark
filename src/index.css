@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark \*));
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
     :root {
@@ -9,5 +9,10 @@
 
     .dark {
         color-scheme: dark;
+    }
+
+    button,
+    [role="button"] {
+        cursor: pointer;
     }
 }
