@@ -1,5 +1,17 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark \*));
+
+:root {
+    color-scheme: light;
+    background-color: #f8fafc;
+    color: #0f172a;
+}
+
+.dark {
+    color-scheme: dark;
+    background-color: #020617;
+    color: #f1f5f9;
+}
 
 button,
 [role="button"] {
