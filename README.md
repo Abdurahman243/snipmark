@@ -1,35 +1,51 @@
-# React + TypeScript + Vite
+# SnipMark
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A fast, clean Markdown code-snippet manager built with **React**, **TypeScript**, and **Tailwind CSS v4**. Save, tag, search, and preview your code snippets in real time—all stored right in your browser.
 
-Currently, two official plugins are available:
+🔗 **Live Demo:** <https://vercel.com/abdurahman243-projects/snipmark>
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+![SnipMark Screenshot](Screenshot 2026-12-23 142954.png)
 
-## React Compiler
+---
 
-The React Compiler is enabled on this template. See [this documentation](https://react.dev/learn/react-compiler) for more information.
+## Features
 
-Note: This will impact Vite dev & build performances.
-You can also try [the experimental native React Compiler support in plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md#rust-react-compiler) by using `compiler: true` in the plugin options instead of using the Babel plugin.
+* **Live Markdown Preview:** Split-screen editor with real-time rendering for headings, blockquotes, and fenced code blocks.
+* **Syntax-Highlighted Code Blocks:** Clean dark code boxes with a one-click **Copy** button.
+* **Dark / Light Mode:** Smooth theme toggle powered by Tailwind CSS v4 (`@custom-variant dark`) and persisted in `localStorage`.
+* **Mobile Responsive:** Slide-out sidebar drawer and Write/Preview tabs on smaller screens.
+* **Search & Tag Filtering:** Instantly filter snippets by title, content, or `#tag`.
+* **JSON Export / Import Backup:** Download all snippets as a `.json` backup file and restore them on any device.
+* **Inline Delete Confirmation:** Safe two-step delete directly inside the sidebar row (no jarring browser popups).
 
-## Expanding the Oxlint configuration
+---
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+## Tech Stack
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+* **React** + **TypeScript**
+* **Vite**
+* **Tailwind CSS v4**
+* **Lucide React** (icons)
+* **LocalStorage** (client-side persistence)
+
+---
+
+## Run Locally
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/Abdurahman243/snipmark.git
+cd snipmark
+
+# 2. Install dependencies
+npm install
+
+# 3. Start the dev server
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+---
+
+## License
+
+This project is open source and available for learning and portfolio use.
