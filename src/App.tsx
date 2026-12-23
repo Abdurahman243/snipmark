@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Plus, Search, Trash2, Check, Copy, Moon, Sun, Menu, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type ChangeEvent } from 'react';
+import { Plus, Search, Trash2, Check, Copy, Moon, Sun, Menu, X, Download, Upload } from 'lucide-react';
 
 
 interface Snippet {
@@ -21,6 +21,8 @@ interface SidebarProps {
   onDelete: (id: string) => void;
   onSearchChange: (value: string) => void;
   onTagChange: (tag: string) => void;
+  onExport: () => void;
+  onImport: (e: ChangeEvent<HTMLInputElement>) => void;
   onCloseMobile?: () => void;
 }
 
@@ -35,10 +37,14 @@ function Sidebar({
   onDelete = () => { },
   onSearchChange = () => { },
   onTagChange = () => { },
+  onExport = () => { },
+  onImport = () => { },
   onCloseMobile,
 }: Partial<SidebarProps>) {
   const safeSnippets = Array.isArray(snippets) ? snippets : [];
   const safeTags = Array.isArray(allTags) ? allTags : [];
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   return (
     <aside className="flex h-full w-72 shrink-0 flex-col border-r border-slate-200 bg-white transition-colors dark:border-slate-800 dark:bg-slate-900">
@@ -109,10 +115,14 @@ function Sidebar({
         ) : (
           safeSnippets.map((snippet) => {
             const isActive = snippet.id === activeId;
+            const isConfirming = confirmDeleteId === snippet.id;
             return (
               <div
                 key={snippet.id}
-                onClick={() => onSelect(snippet.id)}
+                onClick={() => {
+                  setConfirmDeleteId(null);
+                  onSelect(snippet.id);
+                }}
                 className={`group flex cursor-pointer items-start justify-between rounded-lg p-3 transition-colors ${isActive
                     ? 'bg-indigo-50 text-slate-900 dark:bg-indigo-950/70 dark:text-white'
                     : 'text-slate-700 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800/70'
@@ -128,20 +138,72 @@ function Sidebar({
                     </span>
                   )}
                 </div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(snippet.id);
-                  }}
-                  title="Delete snippet"
-                  className="ml-2 rounded p-1 text-slate-400 opacity-0 transition-opacity hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:text-slate-100 dark:hover:bg-rose-950/60 dark:hover:text-rose-100"
-                >
-                  <Trash2 size={15} />
-                </button>
+                {isConfirming ? (
+                  <div
+                    className="ml-2 flex shrink-0 items-center gap-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDelete(snippet.id);
+                        setConfirmDeleteId(null);
+                      }}
+                      className="rounded bg-rose-600 px-2 py-0.5 text-xs font-medium text-white transition-colors hover:bg-rose-500"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="rounded bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirmDeleteId(snippet.id);
+                    }}
+                    title="Delete snippet"
+                    className="ml-2 rounded p-1 text-slate-400 opacity-0 transition-opacity hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:text-slate-100 dark:hover:bg-rose-950/60 dark:hover:text-rose-100"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
               </div>
             );
           })
         )}
+      </div>
+
+      <div className="flex items-center gap-2 border-t border-slate-200 p-3 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={onExport}
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        >
+          <Download size={14} />
+          Export
+        </button>
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        >
+          <Upload size={14} />
+          Import
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={onImport}
+          className="hidden"
+        />
       </div>
     </aside>
   );
@@ -411,6 +473,55 @@ export default function App() {
     );
   };
 
+  const handleExport = () => {
+    const data = JSON.stringify(snippets, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `snipmark-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImport = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!Array.isArray(parsed)) return;
+
+        const valid = parsed.filter(
+          (item): item is Snippet =>
+            item &&
+            typeof item.id === 'string' &&
+            typeof item.title === 'string' &&
+            typeof item.tag === 'string' &&
+            typeof item.content === 'string'
+        );
+
+        if (valid.length === 0) return;
+
+        setSnippets((prev) => {
+          const existingIds = new Set(prev.map((s) => s.id));
+          const merged = [
+            ...valid.filter((s) => !existingIds.has(s.id)),
+            ...prev,
+          ];
+          return merged;
+        });
+        setActiveId(valid[0].id);
+      } catch {
+      } finally {
+        e.target.value = '';
+      }
+    };
+    reader.readAsText(file);
+  };
+
   return (
     <div className="relative flex h-dvh overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {sidebarOpen && (
@@ -438,6 +549,8 @@ export default function App() {
           onDelete={handleDelete}
           onSearchChange={setSearch}
           onTagChange={setSelectedTag}
+          onExport={handleExport}
+          onImport={handleImport}
           onCloseMobile={() => setSidebarOpen(false)}
         />
       </div>
