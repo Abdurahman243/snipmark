@@ -4,8 +4,8 @@ A fast, clean Markdown code-snippet manager built with **React**, **TypeScript**
 
 🔗 **Live Demo:** <https://vercel.com/abdurahman243-projects/snipmark>
 
-![SnipMark Screenshot](<img width="940" height="431" alt="Screenshot 2026-12-23 142954" src="https://github.com/user-attachments/assets/9f674b05-e903-4edf-866f-d85a0f914bf8" />
-)
+<img width="940" height="431" alt="Screenshot 2026-12-23 142954" src="https://github.com/user-attachments/assets/1672eee5-50cf-4147-a56b-380c6ed7e5f5" />
+
 
 ---
 
