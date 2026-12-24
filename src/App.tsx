@@ -70,7 +70,7 @@ const DEFAULT_SNIPPETS: Snippet[] = [
 
 function formatInlineText(text: string): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
-  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|<br\s*\/?>)/gi;
+  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|<br\s*\/?>|(#{1,7})([^#\n]+?)\2)/gi;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let keyIndex = 0;
@@ -81,7 +81,23 @@ function formatInlineText(text: string): React.ReactNode[] {
     }
 
     const token = match[0];
-    if (/^<br\s*\/?>$/i.test(token)) {
+    if (match[2] && match[3]) {
+      const level = match[2].length;
+      const inlineSizeClasses: Record<number, string> = {
+        1: 'text-3xl font-bold text-slate-900 dark:text-white',
+        2: 'text-2xl font-semibold text-slate-900 dark:text-white',
+        3: 'text-xl font-semibold text-slate-900 dark:text-slate-100',
+        4: 'text-lg font-semibold text-slate-800 dark:text-slate-100',
+        5: 'text-base font-semibold text-slate-800 dark:text-slate-200',
+        6: 'text-xs font-semibold text-slate-600 dark:text-slate-400',
+        7: 'uppercase',
+      };
+      parts.push(
+        <span key={`ih-${keyIndex++}`} className={inlineSizeClasses[level]}>
+          {match[3]}
+        </span>
+      );
+    } else if (/^<br\s*\/?>$/i.test(token)) {
       parts.push(<br key={`br-${keyIndex++}`} />);
     } else if (token.startsWith('**') && token.endsWith('**')) {
       parts.push(
