@@ -246,8 +246,8 @@ function Sidebar({
                 key={tag}
                 onClick={() => onTagChange(tag)}
                 className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors ${active
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
                   }`}
               >
                 {tag === 'all' ? 'all' : `#${tag}`}
@@ -530,6 +530,63 @@ function MarkdownPreview({ content }: { content: string }) {
     );
   }
 
+  // Helper to render inline <br>, [h1..h6], <h1>..<h6>, and #word#..######word######
+  const renderInline = (text: string, keyPrefix: string): ReactNode[] => {
+    const tokenRegex =
+      /(<br\s*\/?>|\[h([1-6])\]([\s\S]*?)\[\/h\2\]|<h([1-6])>([\s\S]*?)<\/h\4>|(#{1,6})([^\s#][^#\n]*?)\6)/gi;
+
+    const sizeClasses: Record<string, string> = {
+      '1': 'text-2xl font-bold text-slate-900 dark:text-white',
+      '2': 'text-lg font-bold text-slate-900 dark:text-white',
+      '3': 'text-base font-semibold text-slate-900 dark:text-white',
+      '4': 'text-sm font-bold text-slate-900 dark:text-white',
+      '5': 'text-sm font-semibold text-slate-800 dark:text-slate-100',
+      '6': 'text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-200',
+    };
+
+    const nodes: ReactNode[] = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let i = 0;
+
+    while ((match = tokenRegex.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        nodes.push(text.slice(lastIndex, match.index));
+      }
+
+      const fullMatch = match[0];
+      const key = `${keyPrefix}-${i++}`;
+
+      if (/^<br\s*\/?>$/i.test(fullMatch)) {
+        nodes.push(<br key={key} />);
+      } else if (match[6]) {
+        const level = String(match[6].length);
+        const innerText = match[7] ?? '';
+        nodes.push(
+          <span key={key} className={sizeClasses[level] || sizeClasses['3']}>
+            {innerText}
+          </span>
+        );
+      } else {
+        const level = match[2] || match[4] || '3';
+        const innerText = match[3] ?? match[5] ?? '';
+        nodes.push(
+          <span key={key} className={sizeClasses[level] || sizeClasses['3']}>
+            {innerText}
+          </span>
+        );
+      }
+
+      lastIndex = match.index + fullMatch.length;
+    }
+
+    if (lastIndex < text.length) {
+      nodes.push(text.slice(lastIndex));
+    }
+
+    return nodes;
+  };
+
   const fence = '`' + '`' + '`';
   const parts = content.split(new RegExp(`(${fence}[\\s\\S]*?${fence})`, 'g'));
 
@@ -553,9 +610,9 @@ function MarkdownPreview({ content }: { content: string }) {
             return (
               <h6
                 key={key}
-                className="mt-2 mb-0.5 text-xs font-medium text-slate-600 dark:text-slate-400"
+                className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-200"
               >
-                {line.slice(7)}
+                {renderInline(line.slice(7), key)}
               </h6>
             );
           }
@@ -563,9 +620,9 @@ function MarkdownPreview({ content }: { content: string }) {
             return (
               <h5
                 key={key}
-                className="mt-2.5 mb-0.5 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="mt-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100"
               >
-                {line.slice(6)}
+                {renderInline(line.slice(6), key)}
               </h5>
             );
           }
@@ -573,9 +630,9 @@ function MarkdownPreview({ content }: { content: string }) {
             return (
               <h4
                 key={key}
-                className="mt-3 mb-1 text-sm font-semibold text-slate-800 dark:text-slate-200"
+                className="mt-3 text-sm font-bold text-slate-900 dark:text-white"
               >
-                {line.slice(5)}
+                {renderInline(line.slice(5), key)}
               </h4>
             );
           }
@@ -583,9 +640,9 @@ function MarkdownPreview({ content }: { content: string }) {
             return (
               <h3
                 key={key}
-                className="mt-4 mb-1 text-base font-bold text-slate-900 dark:text-slate-100"
+                className="mt-3 text-base font-semibold text-slate-900 dark:text-white"
               >
-                {line.slice(4)}
+                {renderInline(line.slice(4), key)}
               </h3>
             );
           }
@@ -593,9 +650,9 @@ function MarkdownPreview({ content }: { content: string }) {
             return (
               <h2
                 key={key}
-                className="mt-5 mb-1.5 text-xl font-bold tracking-tight text-slate-900 dark:text-white"
+                className="mt-4 text-lg font-bold text-slate-900 dark:text-white"
               >
-                {line.slice(3)}
+                {renderInline(line.slice(3), key)}
               </h2>
             );
           }
@@ -603,27 +660,25 @@ function MarkdownPreview({ content }: { content: string }) {
             return (
               <h1
                 key={key}
-                className="mt-6 mb-2 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white"
+                className="mt-4 text-2xl font-bold text-slate-900 dark:text-white"
               >
-                {line.slice(2)}
+                {renderInline(line.slice(2), key)}
               </h1>
             );
           }
-
-
           if (line.startsWith('> ')) {
             return (
               <blockquote
                 key={key}
                 className="border-l-4 border-indigo-400 pl-3 italic text-slate-600 dark:text-slate-100"
               >
-                {line.slice(2)}
+                {renderInline(line.slice(2), key)}
               </blockquote>
             );
           }
           return (
             <p key={key} className="text-slate-800 dark:text-slate-50">
-              {line}
+              {renderInline(line, key)}
             </p>
           );
         });
@@ -933,8 +988,8 @@ export default function App() {
               type="button"
               onClick={() => setMobileTab('write')}
               className={`flex-1 py-2 text-sm font-medium transition-colors ${mobileTab === 'write'
-                ? 'border-b-2 border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-300'
-                : 'text-slate-500 dark:text-slate-400'
+                  ? 'border-b-2 border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-300'
+                  : 'text-slate-500 dark:text-slate-400'
                 }`}
             >
               Write
@@ -943,8 +998,8 @@ export default function App() {
               type="button"
               onClick={() => setMobileTab('preview')}
               className={`flex-1 py-2 text-sm font-medium transition-colors ${mobileTab === 'preview'
-                ? 'border-b-2 border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-300'
-                : 'text-slate-500 dark:text-slate-400'
+                  ? 'border-b-2 border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-300'
+                  : 'text-slate-500 dark:text-slate-400'
                 }`}
             >
               Preview
