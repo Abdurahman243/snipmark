@@ -1,312 +1,273 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Copy,
-  Download,
   FileText,
   Folder as FolderIcon,
   FolderPlus,
-  Menu,
-  Moon,
   Plus,
   Search,
-  Sun,
   Trash2,
+  Download,
   Upload,
+  Sun,
+  Moon,
+  ChevronDown,
+  ChevronRight,
+  Menu,
   X,
+  Copy,
+  Check,
+  Eye,
+  Edit3,
+  FileDown,
 } from 'lucide-react';
 
-/**
- * Data model for a single SnipMark note/snippet.
- */
-export interface Snippet {
-  id: string;
-  title: string;
-  tag: string;
-  content: string;
-  folderId?: string | null;
-}
-
-/**
- * Data model for a sidebar folder.
- */
-export interface Folder {
+interface Folder {
   id: string;
   name: string;
 }
 
-const SNIPPETS_STORAGE_KEY = 'snipmark-snippets';
-const FOLDERS_STORAGE_KEY = 'snipmark-folders';
-const THEME_STORAGE_KEY = 'snipmark-dark-mode';
+interface Snippet {
+  id: string;
+  title: string;
+  tag: string;
+  folderId: string | null;
+  updatedAt: number;
+  content: string;
+}
+
+const SNIPPETS_KEY = 'snipmark-snippets';
+const FOLDERS_KEY = 'snipmark-folders';
+const THEME_KEY = 'snipmark-theme';
 
 const DEFAULT_FOLDERS: Folder[] = [
+  { id: 'folder-js', name: 'JavaScript' },
   { id: 'folder-react', name: 'React' },
-  { id: 'folder-notes', name: 'Notes' },
 ];
 
 const DEFAULT_SNIPPETS: Snippet[] = [
   {
-    id: 'snippet-welcome',
+    id: 'snip-welcome',
     title: 'Welcome to SnipMark',
-    tag: 'guide',
-    folderId: 'folder-notes',
-    content: `# Welcome to SnipMark
-Write Markdown notes and code snippets on the left, and preview them live on the right.
-
-## Inline Sizing & Line Breaks
-You can make a #word# bigger or ######tiny###### inside a sentence<br>and use [h3]medium[/h3] tags too.
-
-> **Tip:** Click **Download Note** to save the rendered preview as a \`.txt\` file so you can open it in any note app.
-
-\`\`\`tsx
-const greeting = 'Hello SnipMark!';
-console.log(greeting);
-\`\`\``,
+    tag: '',
+    folderId: null,
+    updatedAt: Date.now(),
+    content: [
+      '# Welcome to SnipMark',
+      '',
+      'A fast, clean **Markdown** note & code-snippet manager.',
+      '',
+      '## Code Example',
+      '\`\`\`tsx',
+      'export function greet(name: string) {',
+      '  return `Hello, ${name}!`;',
+      '}',
+      '\`\`\`',
+      '',
+      '> Tip: Use the sidebar to create folders, filter notes, or export your backups.',
+    ].join('\n'),
   },
 ];
 
-/**
- * Escapes HTML special characters to prevent XSS in inline formatting.
- */
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+function formatInlineText(text: string): React.ReactNode[] {
+  const parts: React.ReactNode[] = [];
+  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|<br\s*\/?>)/gi;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let keyIndex = 0;
 
-/**
- * Converts inline formatting tokens into safe HTML:
- * - <br> line breaks
- * - [h1]...[h6] and <h1>...<h6> inline sizing
- * - #word# .. ######word###### inline sizing
- * - **bold**, `code`, and #tags
- */
-function renderInlineMarkdown(rawLine: string): string {
-  let html = escapeHtml(rawLine);
+  while ((match = tokenRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
 
-  // Restore explicit <br> tags (case-insensitive)
-  html = html.replace(/&lt;br\s*\/?&gt;/gi, '<br />');
+    const token = match[0];
+    if (/^<br\s*\/?>$/i.test(token)) {
+      parts.push(<br key={`br-${keyIndex++}`} />);
+    } else if (token.startsWith('**') && token.endsWith('**')) {
+      parts.push(
+        <strong key={`b-${keyIndex++}`} className="font-semibold text-slate-900 dark:text-white">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      parts.push(
+        <code
+          key={`c-${keyIndex++}`}
+          className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[0.85em] text-indigo-700 dark:bg-slate-800 dark:text-indigo-300"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      parts.push(
+        <em key={`i-${keyIndex++}`} className="italic">
+          {token.slice(1, -1)}
+        </em>
+      );
+    }
 
-  // Restore explicit [h1]..[h6] and <h1>..<h6> tags
-  for (let level = 6; level >= 1; level--) {
-    const sizeClasses: Record<number, string> = {
-      1: 'text-3xl font-bold',
-      2: 'text-2xl font-bold',
-      3: 'text-xl font-semibold',
-      4: 'text-lg font-semibold',
-      5: 'text-base font-semibold',
-      6: 'text-xs font-semibold uppercase tracking-wide',
-    };
-    const cls = sizeClasses[level];
-
-    const bracketRegex = new RegExp(
-      `\\[h${level}\\]([\\s\\S]*?)\\[/h${level}\\]`,
-      'gi'
-    );
-    html = html.replace(
-      bracketRegex,
-      `<span class="${cls}">$1</span>`
-    );
-
-    const htmlTagRegex = new RegExp(
-      `&lt;h${level}&gt;([\\s\\S]*?)&lt;/h${level}&gt;`,
-      'gi'
-    );
-    html = html.replace(
-      htmlTagRegex,
-      `<span class="${cls}">$1</span>`
-    );
-
-    // Inline #word# .. ######word###### sizing
-    const hashInlineRegex = new RegExp(
-      `(?<!\\S)# {0}${level === 1 ? '' : ''}`.replace('# {0}', '#'.repeat(level)) +
-      `([^#\\n]+?)` +
-      `#`.repeat(level) +
-      `(?!\\w)`,
-      'g'
-    );
-    html = html.replace(
-      hashInlineRegex,
-      `<span class="${cls}">$1</span>`
-    );
+    lastIndex = tokenRegex.lastIndex;
   }
 
-  // Inline code (`code`)
-  html = html.replace(
-    /`([^`\n]+)`/g,
-    '<code class="rounded bg-slate-200 px-1.5 py-0.5 font-mono text-xs text-rose-600 dark:bg-slate-800 dark:text-rose-300">$1</code>'
-  );
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
 
-  // Bold (**text**)
-  html = html.replace(
-    /\*\*([^*\n]+)\*\*/g,
-    '<strong class="font-semibold text-slate-900 dark:text-white">$1</strong>'
-  );
-
-  return html;
+  return parts;
 }
 
-/**
- * Code block component with copy-to-clipboard feedback.
- */
-function CodeBlock({ language, code }: { language: string; code: string }) {
+interface CodeBlockProps {
+  language: string;
+  code: string;
+}
+
+const CodeBlock: React.FC<CodeBlockProps> = ({ language, code }) => {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setTimeout(() => setCopied(false), 1600);
     } catch {
       setCopied(false);
     }
   };
 
   return (
-    <div className="my-4 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950 text-slate-100 shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3.5 py-2 text-xs text-slate-400">
-        <span className="font-mono uppercase tracking-wider">{language || 'code'}</span>
+    <div className="my-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-950 text-slate-100 shadow-sm">
+      <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-3.5 py-1.5 text-xs text-slate-400">
+        <span className="font-mono uppercase tracking-wide">{language || 'code'}</span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-2.5 py-1 text-slate-200 transition-colors hover:bg-slate-700"
+          className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs text-slate-300 transition hover:bg-slate-800 hover:text-white"
         >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
+          {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+          {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <pre className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-slate-100 sm:text-sm">
+      <pre className="overflow-x-auto p-4 font-mono text-xs leading-relaxed sm:text-sm">
         <code>{code}</code>
       </pre>
     </div>
   );
+};
+
+interface MarkdownPreviewProps {
+  content: string;
 }
 
-/**
- * Live Markdown preview supporting h1-h6 headings, blockquotes, fenced code blocks,
- * inline sizing, and <br> breaks.
- */
-function MarkdownPreview({ content }: { content: string }) {
-  const lines = content.split('\n');
-  const elements: React.ReactNode[] = [];
+const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ content }) => {
+  const blocks = useMemo(() => {
+    const lines = content.split(/\r?\n/);
+    const elements: React.ReactNode[] = [];
+    let i = 0;
 
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
+    while (i < lines.length) {
+      const line = lines[i];
 
-    // Fenced code block
-    if (line.trim().startsWith('```')) {
-      const language = line.trim().slice(3).trim();
-      const codeLines: string[] = [];
-      i += 1;
-      while (i < lines.length && !lines[i].trim().startsWith('```')) {
-        codeLines.push(lines[i]);
+      if (line.trim().startsWith('\`\`\`')) {
+        const language = line.trim().slice(3).trim();
+        const codeLines: string[] = [];
         i += 1;
-      }
-      elements.push(
-        <CodeBlock key={`code-${i}`} language={language} code={codeLines.join('\n')} />
-      );
-      i += 1;
-      continue;
-    }
-
-    // Headings h6 down to h1
-    const headingMatch = line.match(/^(#{1,6})\s+(.*)$/);
-    if (headingMatch) {
-      const level = headingMatch[1].length;
-      const text = headingMatch[2];
-      const headingClasses: Record<number, string> = {
-        1: 'mt-2 mb-3 text-3xl font-bold tracking-tight text-slate-900 dark:text-white',
-        2: 'mt-5 mb-2.5 text-2xl font-bold tracking-tight text-slate-900 dark:text-white',
-        3: 'mt-4 mb-2 text-xl font-semibold text-slate-900 dark:text-white',
-        4: 'mt-4 mb-2 text-lg font-semibold text-slate-800 dark:text-slate-100',
-        5: 'mt-3 mb-1.5 text-base font-semibold text-slate-800 dark:text-slate-100',
-        6: 'mt-3 mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400',
-      };
-      const Tag = `h${level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
-      elements.push(
-        <Tag
-          key={`h-${i}`}
-          className={headingClasses[level]}
-          dangerouslySetInnerHTML={{ __html: renderInlineMarkdown(text) }}
-        />
-      );
-      i += 1;
-      continue;
-    }
-
-    // Blockquote
-    if (line.trim().startsWith('>')) {
-      const quoteLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith('>')) {
-        quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
+        while (i < lines.length && !lines[i].trim().startsWith('\`\`\`')) {
+          codeLines.push(lines[i]);
+          i += 1;
+        }
+        elements.push(
+          <CodeBlock key={`code-${i}`} language={language} code={codeLines.join('\n')} />
+        );
         i += 1;
+        continue;
       }
+
+      const headingMatch = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (headingMatch) {
+        const level = headingMatch[1].length;
+        const text = headingMatch[2];
+        const headingClasses: Record<number, string> = {
+          1: 'mt-2 mb-3 text-3xl font-bold tracking-tight text-slate-900 dark:text-white',
+          2: 'mt-5 mb-2.5 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white',
+          3: 'mt-4 mb-2 text-xl font-semibold text-slate-900 dark:text-slate-100',
+          4: 'mt-3 mb-1.5 text-lg font-semibold text-slate-800 dark:text-slate-100',
+          5: 'mt-3 mb-1 text-base font-semibold text-slate-800 dark:text-slate-200',
+          6: 'mt-2 mb-1 text-sm font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400',
+        };
+        elements.push(
+          <div key={`h-${i}`} className={headingClasses[level]}>
+            {formatInlineText(text)}
+          </div>
+        );
+        i += 1;
+        continue;
+      }
+
+      if (line.trim().startsWith('>')) {
+        const quoteLines: string[] = [];
+        while (i < lines.length && lines[i].trim().startsWith('>')) {
+          quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
+          i += 1;
+        }
+        elements.push(
+          <blockquote
+            key={`q-${i}`}
+            className="my-3 border-l-4 border-indigo-500 bg-indigo-50/60 px-4 py-2 text-sm text-slate-700 dark:bg-indigo-950/30 dark:text-slate-300"
+          >
+            {quoteLines.map((ql, idx) => (
+              <p key={idx} className={idx > 0 ? 'mt-1' : ''}>
+                {formatInlineText(ql)}
+              </p>
+            ))}
+          </blockquote>
+        );
+        continue;
+      }
+
+      if (line.trim() === '') {
+        elements.push(<div key={`sp-${i}`} className="h-2.5" />);
+        i += 1;
+        continue;
+      }
+
       elements.push(
-        <blockquote
-          key={`bq-${i}`}
-          className="my-3 rounded-r-lg border-l-4 border-indigo-500 bg-indigo-50/70 px-4 py-2.5 text-sm text-slate-700 dark:bg-indigo-950/40 dark:text-slate-200"
-          dangerouslySetInnerHTML={{
-            __html: quoteLines.map(renderInlineMarkdown).join('<br />'),
-          }}
-        />
+        <p key={`p-${i}`} className="my-1.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300 sm:text-[15px]">
+          {formatInlineText(line)}
+        </p>
       );
-      continue;
-    }
-
-    // Empty line spacer
-    if (line.trim() === '') {
-      elements.push(<div key={`sp-${i}`} className="h-3" />);
       i += 1;
-      continue;
     }
 
-    // Standard paragraph
-    elements.push(
-      <p
-        key={`p-${i}`}
-        className="my-1.5 text-sm leading-7 text-slate-700 dark:text-slate-200 sm:text-base"
-        dangerouslySetInnerHTML={{ __html: renderInlineMarkdown(line) }}
-      />
-    );
-    i += 1;
-  }
+    return elements;
+  }, [content]);
 
-  return <article className="mx-auto max-w-3xl">{elements}</article>;
-}
+  return <div className="mx-auto max-w-3xl">{blocks}</div>;
+};
 
 export default function App() {
-  // Persistent dark mode state
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem(THEME_STORAGE_KEY);
-      if (saved !== null) return saved === 'true';
-      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
     } catch {
-      return false;
+      return true;
     }
   });
 
-  // Persistent folders state
   const [folders, setFolders] = useState<Folder[]>(() => {
     try {
-      const saved = localStorage.getItem(FOLDERS_STORAGE_KEY);
+      const saved = localStorage.getItem(FOLDERS_KEY);
       return saved ? (JSON.parse(saved) as Folder[]) : DEFAULT_FOLDERS;
     } catch {
       return DEFAULT_FOLDERS;
     }
   });
 
-  // Persistent snippets state
   const [snippets, setSnippets] = useState<Snippet[]>(() => {
     try {
-      const saved = localStorage.getItem(SNIPPETS_STORAGE_KEY);
+      const saved = localStorage.getItem(SNIPPETS_KEY);
       return saved ? (JSON.parse(saved) as Snippet[]) : DEFAULT_SNIPPETS;
     } catch {
       return DEFAULT_SNIPPETS;
@@ -316,19 +277,26 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(() => {
     return snippets[0]?.id ?? null;
   });
+
+  const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteFolderId, setConfirmDeleteFolderId] = useState<string | null>(null);
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'write' | 'preview'>('write');
-  const [previewDownloaded, setPreviewDownloaded] = useState(false);
-  const [newFolderName, setNewFolderName] = useState('');
-  const [showNewFolder, setShowNewFolder] = useState(false);
-  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
-  const editorRef = useRef<HTMLTextAreaElement | null>(null);
-  const previewRef = useRef<HTMLDivElement | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Sync dark mode class on <html>
+  const showToast = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === message ? null : prev));
+    }, 2000);
+  };
+
   useEffect(() => {
     const root = document.documentElement;
     if (darkMode) {
@@ -337,29 +305,27 @@ export default function App() {
       root.classList.remove('dark');
     }
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, String(darkMode));
+      localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
     } catch {
       // Ignore storage errors
     }
   }, [darkMode]);
 
-  // Auto-save snippets
   useEffect(() => {
     try {
-      localStorage.setItem(SNIPPETS_STORAGE_KEY, JSON.stringify(snippets));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [snippets]);
-
-  // Auto-save folders
-  useEffect(() => {
-    try {
-      localStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(folders));
+      localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders));
     } catch {
       // Ignore storage errors
     }
   }, [folders]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SNIPPETS_KEY, JSON.stringify(snippets));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [snippets]);
 
   const toggleDarkMode = () => {
     setDarkMode((prev) => !prev);
@@ -381,125 +347,155 @@ export default function App() {
     );
   }, [snippets, search]);
 
+  const uncategorizedSnippets = useMemo(
+    () => filteredSnippets.filter((s) => !s.folderId || !folders.some((f) => f.id === s.folderId)),
+    [filteredSnippets, folders]
+  );
+
+  const toggleFolder = (folderId: string) => {
+    setOpenFolders((prev) => ({
+      ...prev,
+      [folderId]: !(prev[folderId] ?? true),
+    }));
+  };
+
+  const handleCreateFolder = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newFolderName.trim();
+    if (!trimmed) return;
+    const newFolder: Folder = {
+      id: `folder-${Date.now()}`,
+      name: trimmed,
+    };
+    setFolders((prev) => [...prev, newFolder]);
+    setOpenFolders((prev) => ({ ...prev, [newFolder.id]: true }));
+    setNewFolderName('');
+    setAddingFolder(false);
+    showToast('Folder created');
+  };
+
   const handleCreateSnippet = (folderId: string | null = null) => {
     const newSnippet: Snippet = {
-      id: `snippet-${Date.now()}`,
+      id: `snip-${Date.now()}`,
       title: 'Untitled Note',
-      tag: 'notes',
-      content: '# Untitled Note\n\nStart writing...',
+      tag: '',
       folderId,
+      updatedAt: Date.now(),
+      content: '# New Note\n\nWrite your thoughts or code here.',
     };
     setSnippets((prev) => [newSnippet, ...prev]);
     setActiveId(newSnippet.id);
+    if (folderId) {
+      setOpenFolders((prev) => ({ ...prev, [folderId]: true }));
+    }
     setSidebarOpen(false);
     setMobileTab('write');
   };
 
-  const handleUpdateSnippet = (patch: Partial<Snippet>) => {
-    if (!activeSnippet) return;
+  const handleUpdateActive = (patch: Partial<Snippet>) => {
+    if (!activeId) return;
     setSnippets((prev) =>
-      prev.map((item) => (item.id === activeSnippet.id ? { ...item, ...patch } : item))
+      prev.map((s) =>
+        s.id === activeId ? { ...s, ...patch, updatedAt: Date.now() } : s
+      )
     );
   };
 
   const handleDeleteSnippet = (id: string) => {
     setSnippets((prev) => {
-      const next = prev.filter((item) => item.id !== id);
+      const remaining = prev.filter((s) => s.id !== id);
       if (activeId === id) {
-        setActiveId(next[0]?.id ?? null);
+        setActiveId(remaining[0]?.id ?? null);
       }
-      return next;
+      return remaining;
     });
     setConfirmDeleteId(null);
+    showToast('Deleted');
   };
 
-  const handleCreateFolder = () => {
-    const trimmed = newFolderName.trim();
-    if (!trimmed) return;
-    const created: Folder = {
-      id: `folder-${Date.now()}`,
-      name: trimmed,
-    };
-    setFolders((prev) => [...prev, created]);
-    setNewFolderName('');
-    setShowNewFolder(false);
+  const handleDeleteFolder = (folderId: string) => {
+    setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    setSnippets((prev) =>
+      prev.map((s) => (s.folderId === folderId ? { ...s, folderId: null } : s))
+    );
+    setConfirmDeleteFolderId(null);
+    showToast('Folder deleted');
   };
 
-  const handleExport = () => {
-    const data = JSON.stringify({ folders, snippets }, null, 2);
-    const blob = new Blob([data], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `snipmark-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleDownloadPreview = () => {
-    if (!activeSnippet || !previewRef.current) return;
-
-    const safeTitle =
-      (activeSnippet.title.trim() || 'snipmark-note')
-        .toLowerCase()
-        .replace(/[^a-z0-9-_]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'snipmark-note';
-
-    // Convert the rendered preview into clean plain text so note apps open it easily
-    const plainText = (previewRef.current.innerText || activeSnippet.content).trim();
-
+  const handleExportJson = () => {
     try {
-      const blob = new Blob([plainText], { type: 'application/octet-stream' });
+      const payload = JSON.stringify({ folders, snippets }, null, 2);
+      const blob = new Blob([payload], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      // .txt lets Windows/macOS show "Open with..." for note apps instead of defaulting to code editors
-      a.download = `${safeTitle}.txt`;
+      a.download = `snipmark-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      setPreviewDownloaded(true);
-      setTimeout(() => setPreviewDownloaded(false), 2000);
+      showToast('Backup exported');
     } catch {
-      setPreviewDownloaded(false);
+      showToast('Export failed');
     }
   };
 
-  const handleImport = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleExportTxt = () => {
+    if (!activeSnippet) return;
+    try {
+      const blob = new Blob([activeSnippet.content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const safeTitle = (activeSnippet.title || 'note')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeTitle || 'note'}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Downloaded .txt');
+    } catch {
+      showToast('Download failed');
+    }
+  };
+
+  const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result || '{}')) as {
-          folders?: Folder[];
-          snippets?: Snippet[];
-        };
-        if (Array.isArray(parsed.folders)) {
-          setFolders(parsed.folders);
-        }
-        if (Array.isArray(parsed.snippets)) {
-          setSnippets(parsed.snippets);
-          setActiveId(parsed.snippets[0]?.id ?? null);
+        const parsed = JSON.parse(String(reader.result));
+        if (Array.isArray(parsed)) {
+          setSnippets(parsed as Snippet[]);
+          setActiveId((parsed[0] as Snippet | undefined)?.id ?? null);
+          showToast('Imported snippets');
+        } else if (parsed && Array.isArray(parsed.snippets)) {
+          if (Array.isArray(parsed.folders)) {
+            setFolders(parsed.folders as Folder[]);
+          }
+          setSnippets(parsed.snippets as Snippet[]);
+          setActiveId((parsed.snippets[0] as Snippet | undefined)?.id ?? null);
+          showToast('Backup restored');
+        } else {
+          showToast('Invalid backup file');
         }
       } catch {
-        // Invalid JSON backup ignored safely
+        showToast('Could not read file');
+      } finally {
+        e.target.value = '';
       }
     };
     reader.readAsText(file);
-    e.target.value = '';
   };
 
   const renderSnippetRow = (snippet: Snippet) => {
     const isActive = snippet.id === activeId;
-    const isConfirming = confirmDeleteId === snippet.id;
-
     return (
       <div
         key={snippet.id}
-        className={`group flex items-center justify-between rounded-lg px-2.5 py-2 text-sm transition-colors ${isActive
-            ? 'bg-indigo-600 text-white'
-            : 'text-slate-700 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
+        className={`group flex items-center justify-between rounded-lg px-2.5 py-2 text-sm transition ${isActive
+            ? 'bg-indigo-600 text-white shadow-sm'
+            : 'text-slate-700 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800/80'
           }`}
       >
         <button
@@ -510,35 +506,28 @@ export default function App() {
           }}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
-          <FileText size={15} className="shrink-0 opacity-80" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">{snippet.title || 'Untitled Note'}</div>
-            {snippet.tag && (
-              <div
-                className={`truncate text-[11px] ${isActive ? 'text-indigo-100' : 'text-slate-400 dark:text-slate-500'
-                  }`}
-              >
-                #{snippet.tag}
-              </div>
-            )}
-          </div>
+          <FileText size={14} className={isActive ? 'text-indigo-100' : 'text-slate-400'} />
+          <span className="truncate font-medium">{snippet.title || 'Untitled Note'}</span>
         </button>
 
-        {isConfirming ? (
-          <div className="ml-1 flex items-center gap-1">
+        {confirmDeleteId === snippet.id ? (
+          <div className="flex items-center gap-1 pl-1">
             <button
               type="button"
               onClick={() => handleDeleteSnippet(snippet.id)}
-              className="rounded bg-rose-600 px-1.5 py-0.5 text-[11px] font-medium text-white hover:bg-rose-700"
+              className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white"
             >
-              Delete
+              Del
             </button>
             <button
               type="button"
               onClick={() => setConfirmDeleteId(null)}
-              className="rounded bg-slate-500/30 px-1.5 py-0.5 text-[11px] hover:bg-slate-500/50"
+              className={`rounded px-1 py-0.5 text-[10px] ${isActive
+                  ? 'text-indigo-100 hover:bg-indigo-500'
+                  : 'text-slate-500 hover:bg-slate-300 dark:hover:bg-slate-700'
+                }`}
             >
-              Cancel
+              No
             </button>
           </div>
         ) : (
@@ -546,12 +535,13 @@ export default function App() {
             type="button"
             onClick={() => setConfirmDeleteId(snippet.id)}
             title="Delete note"
-            className={`ml-1 rounded p-1 opacity-0 transition-opacity group-hover:opacity-100 ${isActive
-                ? 'hover:bg-indigo-500 text-white'
-                : 'hover:bg-slate-300/70 text-slate-500 dark:hover:bg-slate-700 dark:text-slate-400'
+            aria-label="Delete note"
+            className={`rounded p-1 opacity-0 transition group-hover:opacity-100 ${isActive
+                ? 'text-indigo-100 hover:bg-indigo-500'
+                : 'text-slate-400 hover:bg-rose-500/10 hover:text-rose-600'
               }`}
           >
-            <Trash2 size={14} />
+            <Trash2 size={13} />
           </button>
         )}
       </div>
@@ -559,129 +549,165 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      {/* Mobile Sidebar Backdrop */}
+    <div className="flex h-screen w-full overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {sidebarOpen && (
-        <div
+        <button
+          type="button"
+          aria-label="Close sidebar"
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-slate-950/50 md:hidden"
+          className="fixed inset-0 z-20 bg-slate-950/50 backdrop-blur-[1px] md:hidden"
         />
       )}
 
-      {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-slate-200 bg-slate-50 transition-transform duration-200 dark:border-slate-800 dark:bg-slate-900 md:static md:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed inset-y-0 left-0 z-30 flex w-72 flex-col border-r border-slate-200 bg-slate-100 transition-transform duration-200 dark:border-slate-800 dark:bg-slate-900 md:static md:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold text-white">
-              S
-            </span>
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
+              <FileText size={16} />
+            </div>
             <span className="text-base font-bold tracking-tight">SnipMark</span>
           </div>
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setShowNewFolder((prev) => !prev)}
-              title="New folder"
-              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
+              onClick={toggleDarkMode}
+              title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
             >
-              <FolderPlus size={17} />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCreateSnippet(null)}
-              title="New note"
-              className="rounded-lg bg-indigo-600 p-1.5 text-white hover:bg-indigo-700"
-            >
-              <Plus size={17} />
+              {darkMode ? <Sun size={16} /> : <Moon size={16} />}
             </button>
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 md:hidden"
+              className="rounded-lg p-1.5 text-slate-500 md:hidden"
+              aria-label="Close sidebar"
             >
-              <X size={17} />
+              <X size={16} />
             </button>
           </div>
         </div>
 
-        {/* Search Input */}
-        <div className="p-3">
+        <div className="space-y-2.5 p-3">
           <div className="relative">
             <Search
-              size={15}
-              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400"
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
             />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search notes or #tags..."
-              className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pr-3 pl-9 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950"
+              placeholder="Search notes..."
+              className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-800 dark:bg-slate-950"
             />
           </div>
 
-          {showNewFolder && (
-            <div className="mt-2 flex gap-1.5">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => handleCreateSnippet(null)}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-indigo-700"
+            >
+              <Plus size={14} />
+              New Note
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddingFolder((prev) => !prev)}
+              title="New Folder"
+              className="flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <FolderPlus size={14} />
+            </button>
+          </div>
+
+          {addingFolder && (
+            <form onSubmit={handleCreateFolder} className="flex gap-1.5 pt-1">
               <input
                 type="text"
+                autoFocus
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleCreateFolder()}
                 placeholder="Folder name..."
                 className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950"
               />
               <button
-                type="button"
-                onClick={handleCreateFolder}
+                type="submit"
                 className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700"
               >
                 Add
               </button>
-            </div>
+            </form>
           )}
         </div>
 
-        {/* Folders & Notes List */}
-        <div className="flex-1 space-y-3 overflow-y-auto px-3 pb-3">
+        <nav className="flex-1 space-y-3 overflow-y-auto px-3 pb-4">
           {folders.map((folder) => {
-            const folderSnippets = filteredSnippets.filter((s) => s.folderId === folder.id);
-            const isCollapsed = !!collapsedFolders[folder.id];
+            const isOpen = openFolders[folder.id] ?? true;
+            const folderItems = filteredSnippets.filter((s) => s.folderId === folder.id);
 
             return (
-              <div key={folder.id}>
-                <div className="flex items-center justify-between px-1 py-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div key={folder.id} className="space-y-1">
+                <div className="group flex items-center justify-between rounded-md px-1.5 py-1 text-xs font-semibold uppercase tracking-wide text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800/60">
                   <button
                     type="button"
-                    onClick={() =>
-                      setCollapsedFolders((prev) => ({
-                        ...prev,
-                        [folder.id]: !prev[folder.id],
-                      }))
-                    }
-                    className="flex items-center gap-1.5 hover:text-slate-800 dark:hover:text-slate-200"
+                    onClick={() => toggleFolder(folder.id)}
+                    className="flex flex-1 items-center gap-1.5 text-left"
                   >
-                    {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                    <FolderIcon size={14} />
-                    <span>{folder.name}</span>
+                    {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    <FolderIcon size={13} />
+                    <span className="truncate">{folder.name}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCreateSnippet(folder.id)}
-                    title={`New note in ${folder.name}`}
-                    className="rounded p-0.5 hover:bg-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <Plus size={13} />
-                  </button>
+                  {confirmDeleteFolderId === folder.id ? (
+                    <div className="flex items-center gap-1 pl-1">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteFolder(folder.id)}
+                        className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-medium normal-case text-white"
+                      >
+                        Del
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteFolderId(null)}
+                        className="rounded px-1 py-0.5 text-[10px] normal-case text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700"
+                      >
+                        No
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCreateSnippet(folder.id)}
+                        title={`Add note to ${folder.name}`}
+                        className="rounded p-0.5 opacity-0 transition hover:bg-slate-300 group-hover:opacity-100 dark:hover:bg-slate-700"
+                      >
+                        <Plus size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteFolderId(folder.id)}
+                        title={`Delete ${folder.name}`}
+                        aria-label={`Delete ${folder.name}`}
+                        className="rounded p-0.5 text-slate-400 opacity-0 transition hover:bg-rose-500/10 hover:text-rose-600 group-hover:opacity-100"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  )}
                 </div>
-                {!isCollapsed && (
-                  <div className="mt-1 space-y-0.5">
-                    {folderSnippets.length > 0 ? (
-                      folderSnippets.map(renderSnippetRow)
+
+                {isOpen && (
+                  <div className="space-y-0.5 pl-2">
+                    {folderItems.length > 0 ? (
+                      folderItems.map(renderSnippetRow)
                     ) : (
-                      <div className="px-3 py-1.5 text-xs text-slate-400">Empty folder</div>
+                      <p className="px-2 py-1 text-[11px] italic text-slate-400">Empty folder</p>
                     )}
                   </div>
                 )}
@@ -689,147 +715,157 @@ export default function App() {
             );
           })}
 
-          {/* Unfiled Notes */}
-          <div>
-            <div className="px-1 py-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Notes
+          <div className="space-y-1">
+            <div className="px-1.5 py-1 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Other Notes
             </div>
-            <div className="mt-1 space-y-0.5">
-              {filteredSnippets.filter((s) => !s.folderId).map(renderSnippetRow)}
+            <div className="space-y-0.5">
+              {uncategorizedSnippets.length > 0 ? (
+                uncategorizedSnippets.map(renderSnippetRow)
+              ) : (
+                <p className="px-2 py-1 text-[11px] italic text-slate-400">No notes found</p>
+              )}
             </div>
           </div>
-        </div>
+        </nav>
 
-        {/* Backup Footer */}
         <div className="flex items-center gap-2 border-t border-slate-200 p-3 dark:border-slate-800">
           <button
             type="button"
-            onClick={handleExport}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            onClick={handleExportJson}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
-            <Download size={14} />
-            <span>Export</span>
+            <Download size={13} />
+            Export
           </button>
-          <label className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
-            <Upload size={14} />
-            <span>Import</span>
-            <input type="file" accept="application/json" onChange={handleImport} className="hidden" />
-          </label>
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            <Upload size={13} />
+            Import
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="application/json"
+            onChange={handleImportJson}
+            className="hidden"
+          />
         </div>
       </aside>
 
-      {/* Main Content */}
-      {activeSnippet ? (
-        <main className="flex min-w-0 flex-1 flex-col">
-          {/* Top Header */}
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5 dark:border-slate-800 dark:bg-slate-950">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(true)}
-                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 md:hidden"
-              >
-                <Menu size={18} />
-              </button>
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open sidebar"
+            className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 md:hidden"
+          >
+            <Menu size={18} />
+          </button>
+
+          {activeSnippet ? (
+            <>
               <input
                 type="text"
                 value={activeSnippet.title}
-                onChange={(e) => handleUpdateSnippet({ title: e.target.value })}
+                onChange={(e) => handleUpdateActive({ title: e.target.value })}
                 placeholder="Note title..."
-                className="min-w-0 flex-1 bg-transparent text-base font-semibold outline-none sm:text-lg"
+                className="min-w-0 flex-1 bg-transparent text-base font-semibold outline-none placeholder:text-slate-400"
               />
               <input
                 type="text"
                 value={activeSnippet.tag}
-                onChange={(e) => handleUpdateSnippet({ tag: e.target.value })}
+                onChange={(e) => handleUpdateActive({ tag: e.target.value })}
                 placeholder="tag"
-                className="hidden w-28 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 sm:block"
+                aria-label="Tag"
+                className="hidden w-28 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs outline-none placeholder:text-slate-400 focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 sm:block"
               />
-            </div>
-
-            <div className="flex items-center gap-2">
-              {/* Mobile Write/Preview Switcher */}
-              <div className="flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800 md:hidden">
-                <button
-                  type="button"
-                  onClick={() => setMobileTab('write')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${mobileTab === 'write'
-                      ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white'
-                      : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                >
-                  Write
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileTab('preview')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${mobileTab === 'preview'
-                      ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white'
-                      : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                >
-                  Preview
-                </button>
-              </div>
-
               <button
                 type="button"
-                onClick={handleDownloadPreview}
-                title="Download preview as a plain-text note (.txt)"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                onClick={handleExportTxt}
+                title="Download as .txt"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
-                {previewDownloaded ? <Check size={16} /> : <Download size={16} />}
-                <span className="hidden sm:inline">
-                  {previewDownloaded ? 'Saved!' : 'Download Note'}
-                </span>
+                <FileDown size={14} />
+                <span className="hidden sm:inline">.txt</span>
               </button>
+            </>
+          ) : (
+            <span className="text-sm text-slate-400">Select or create a note</span>
+          )}
+        </header>
 
-              <button
-                type="button"
-                onClick={toggleDarkMode}
-                title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-                className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-slate-600 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700"
-              >
-                {darkMode ? <Sun size={18} /> : <Moon size={18} />}
-              </button>
-            </div>
-          </header>
+        {activeSnippet && (
+          <div className="flex border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900 md:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileTab('write')}
+              className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 py-2 text-xs font-medium ${mobileTab === 'write'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                  : 'border-transparent text-slate-500'
+                }`}
+            >
+              <Edit3 size={13} />
+              Write
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('preview')}
+              className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 py-2 text-xs font-medium ${mobileTab === 'preview'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                  : 'border-transparent text-slate-500'
+                }`}
+            >
+              <Eye size={13} />
+              Preview
+            </button>
+          </div>
+        )}
 
-          {/* Split Editor & Preview */}
-          <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-2">
+        {activeSnippet ? (
+          <div className="grid flex-1 grid-cols-1 overflow-hidden md:grid-cols-2">
             <div
-              className={`h-full border-b border-slate-200 dark:border-slate-800 md:border-r md:border-b-0 ${mobileTab === 'write' ? 'block' : 'hidden md:block'
+              className={`flex flex-col border-slate-200 dark:border-slate-800 md:border-r ${mobileTab === 'write' ? 'flex' : 'hidden md:flex'
                 }`}
             >
               <textarea
-                ref={editorRef}
                 value={activeSnippet.content}
-                onChange={(e) => handleUpdateSnippet({ content: e.target.value })}
-                placeholder="Write Markdown or code here..."
-                className="h-full w-full resize-none bg-white p-4 font-mono text-sm leading-relaxed text-slate-800 outline-none dark:bg-slate-950 dark:text-slate-100 sm:p-6"
+                onChange={(e) => handleUpdateActive({ content: e.target.value })}
+                placeholder="Write Markdown or paste code snippets..."
+                spellCheck={false}
+                className="h-full w-full flex-1 resize-none bg-white p-5 font-mono text-sm leading-relaxed text-slate-800 outline-none dark:bg-slate-950 dark:text-slate-200"
               />
             </div>
 
             <div
-              ref={previewRef}
-              className={`h-full overflow-y-auto bg-slate-50 p-4 text-slate-800 transition-colors dark:bg-slate-900 dark:text-slate-50 sm:p-6 md:block ${mobileTab === 'preview' ? 'block' : 'hidden'
+              className={`overflow-y-auto bg-slate-50 p-6 dark:bg-slate-900/40 ${mobileTab === 'preview' ? 'block' : 'hidden md:block'
                 }`}
             >
               <MarkdownPreview content={activeSnippet.content} />
             </div>
           </div>
-        </main>
-      ) : (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <p className="text-sm text-slate-500 dark:text-slate-400">No note selected.</p>
-          <button
-            type="button"
-            onClick={() => handleCreateSnippet(null)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-          >
-            <Plus size={16} />
-            <span>Create Note</span>
-          </button>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-slate-400">
+            <FileText size={40} className="opacity-40" />
+            <p className="text-sm">No note selected</p>
+            <button
+              type="button"
+              onClick={() => handleCreateSnippet(null)}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              Create your first note
+            </button>
+          </div>
+        )}
+      </main>
+
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white shadow-lg dark:bg-indigo-600">
+          {toast}
         </div>
       )}
     </div>
