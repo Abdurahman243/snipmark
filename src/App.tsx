@@ -57,11 +57,11 @@ const DEFAULT_SNIPPETS: Snippet[] = [
       'A fast, clean **Markdown** note & code-snippet manager.',
       '',
       '## Code Example',
-      '\`\`\`tsx',
+      '```tsx',
       'export function greet(name: string) {',
       '  return `Hello, ${name}!`;',
       '}',
-      '\`\`\`',
+      '```',
       '',
       '> Tip: Use the sidebar to create folders, filter notes, or export your backups.',
     ].join('\n'),
@@ -183,11 +183,11 @@ const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ content }) => {
     while (i < lines.length) {
       const line = lines[i];
 
-      if (line.trim().startsWith('\`\`\`')) {
+      if (line.trim().startsWith('```')) {
         const language = line.trim().slice(3).trim();
         const codeLines: string[] = [];
         i += 1;
-        while (i < lines.length && !lines[i].trim().startsWith('\`\`\`')) {
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
           codeLines.push(lines[i]);
           i += 1;
         }
@@ -303,8 +303,10 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'write' | 'preview'>('write');
   const [toast, setToast] = useState<string | null>(null);
+  const [moveSource, setMoveSource] = useState<{ type: 'folder' | 'snippet'; id: string } | null>(null);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const lastTapRef = useRef<{ key: string; time: number } | null>(null);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -399,13 +401,99 @@ export default function App() {
       updatedAt: Date.now(),
       content: '# New Note\n\nWrite your thoughts or code here.',
     };
-    setSnippets((prev) => [newSnippet, ...prev]);
+    setSnippets((prev) => [...prev, newSnippet]);
     setActiveId(newSnippet.id);
     if (folderId) {
       setOpenFolders((prev) => ({ ...prev, [folderId]: true }));
     }
     setSidebarOpen(false);
     setMobileTab('write');
+  };
+
+  const handleDoubleClickFolder = (folderId: string) => {
+    setConfirmDeleteFolderId(null);
+    if (!moveSource) {
+      setMoveSource({ type: 'folder', id: folderId });
+      showToast('Double-click another folder to swap');
+      return;
+    }
+
+    if (moveSource.type === 'folder' && moveSource.id === folderId) {
+      setMoveSource(null);
+      showToast('Move cancelled');
+      return;
+    }
+
+    if (moveSource.type === 'folder') {
+      setFolders((prev) => {
+        const fromIdx = prev.findIndex((f) => f.id === moveSource.id);
+        const toIdx = prev.findIndex((f) => f.id === folderId);
+        if (fromIdx === -1 || toIdx === -1) return prev;
+        const next = [...prev];
+        [next[fromIdx], next[toIdx]] = [next[toIdx], next[fromIdx]];
+        return next;
+      });
+      setMoveSource(null);
+      showToast('Folders swapped');
+      return;
+    }
+
+    if (moveSource.type === 'snippet') {
+      setSnippets((prev) =>
+        prev.map((s) => (s.id === moveSource.id ? { ...s, folderId } : s))
+      );
+      setOpenFolders((prev) => ({ ...prev, [folderId]: true }));
+      setMoveSource(null);
+      showToast('Note moved to folder');
+    }
+  };
+
+  const handleDoubleClickSnippet = (snippetId: string) => {
+    setConfirmDeleteId(null);
+    if (!moveSource) {
+      setMoveSource({ type: 'snippet', id: snippetId });
+      showToast('Double-click another note or folder to move');
+      return;
+    }
+
+    if (moveSource.type === 'snippet' && moveSource.id === snippetId) {
+      setMoveSource(null);
+      showToast('Move cancelled');
+      return;
+    }
+
+    if (moveSource.type === 'snippet') {
+      setSnippets((prev) => {
+        const fromIdx = prev.findIndex((s) => s.id === moveSource.id);
+        const toIdx = prev.findIndex((s) => s.id === snippetId);
+        if (fromIdx === -1 || toIdx === -1) return prev;
+        const next = [...prev];
+        const sourceItem = next[fromIdx];
+        const targetItem = next[toIdx];
+        next[fromIdx] = { ...targetItem, folderId: sourceItem.folderId };
+        next[toIdx] = { ...sourceItem, folderId: targetItem.folderId };
+        return next;
+      });
+      setMoveSource(null);
+      showToast('Notes swapped');
+      return;
+    }
+
+    if (moveSource.type === 'folder') {
+      setMoveSource({ type: 'snippet', id: snippetId });
+      showToast('Double-click another note or folder to move');
+    }
+  };
+
+  const triggerIfDoubleTap = (key: string, action: () => void) => {
+    const now = Date.now();
+    const prev = lastTapRef.current;
+    if (prev && prev.key === key && now - prev.time < 400) {
+      lastTapRef.current = null;
+      action();
+    } else {
+      lastTapRef.current = { key, time: now };
+    }
   };
 
   const handleUpdateActive = (patch: Partial<Snippet>) => {
@@ -425,6 +513,9 @@ export default function App() {
       }
       return remaining;
     });
+    if (moveSource?.type === 'snippet' && moveSource.id === id) {
+      setMoveSource(null);
+    }
     setConfirmDeleteId(null);
     showToast('Deleted');
   };
@@ -434,6 +525,9 @@ export default function App() {
     setSnippets((prev) =>
       prev.map((s) => (s.folderId === folderId ? { ...s, folderId: null } : s))
     );
+    if (moveSource?.type === 'folder' && moveSource.id === folderId) {
+      setMoveSource(null);
+    }
     setConfirmDeleteFolderId(null);
     showToast('Folder deleted');
   };
@@ -506,19 +600,28 @@ export default function App() {
 
   const renderSnippetRow = (snippet: Snippet) => {
     const isActive = snippet.id === activeId;
+    const isMoving = moveSource?.type === 'snippet' && moveSource.id === snippet.id;
     return (
       <div
         key={snippet.id}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          handleDoubleClickSnippet(snippet.id);
+        }}
+        title="Double-click to move or swap"
         className={`group flex items-center justify-between rounded-lg px-2.5 py-2 text-sm transition ${isActive
             ? 'bg-indigo-600 text-white shadow-sm'
             : 'text-slate-700 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800/80'
-          }`}
+          } ${isMoving ? 'ring-2 ring-amber-400 ring-offset-1 dark:ring-offset-slate-900' : ''}`}
       >
         <button
           type="button"
           onClick={() => {
             setActiveId(snippet.id);
             setSidebarOpen(false);
+            triggerIfDoubleTap(`snippet-${snippet.id}`, () =>
+              handleDoubleClickSnippet(snippet.id)
+            );
           }}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
@@ -665,13 +768,27 @@ export default function App() {
           {folders.map((folder) => {
             const isOpen = openFolders[folder.id] ?? true;
             const folderItems = filteredSnippets.filter((s) => s.folderId === folder.id);
+            const isMovingFolder = moveSource?.type === 'folder' && moveSource.id === folder.id;
 
             return (
               <div key={folder.id} className="space-y-1">
-                <div className="group flex items-center justify-between rounded-md px-1.5 py-1 text-xs font-semibold uppercase tracking-wide text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800/60">
+                <div
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    handleDoubleClickFolder(folder.id);
+                  }}
+                  title="Double-click to move or swap"
+                  className={`group flex items-center justify-between rounded-md px-1.5 py-1 text-xs font-semibold uppercase tracking-wide text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800/60 ${isMovingFolder ? 'ring-2 ring-amber-400 ring-offset-1 dark:ring-offset-slate-900' : ''
+                    }`}
+                >
                   <button
                     type="button"
-                    onClick={() => toggleFolder(folder.id)}
+                    onClick={() => {
+                      toggleFolder(folder.id);
+                      triggerIfDoubleTap(`folder-${folder.id}`, () =>
+                        handleDoubleClickFolder(folder.id)
+                      );
+                    }}
                     className="flex flex-1 items-center gap-1.5 text-left"
                   >
                     {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -732,7 +849,18 @@ export default function App() {
           })}
 
           <div className="space-y-1">
-            <div className="px-1.5 py-1 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <div
+              onDoubleClick={() => {
+                if (moveSource?.type === 'snippet') {
+                  setSnippets((prev) =>
+                    prev.map((s) => (s.id === moveSource.id ? { ...s, folderId: null } : s))
+                  );
+                  setMoveSource(null);
+                  showToast('Note moved to Other Notes');
+                }
+              }}
+              className="px-1.5 py-1 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400"
+            >
               Other Notes
             </div>
             <div className="space-y-0.5">
